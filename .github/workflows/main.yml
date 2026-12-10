@@ -1,6 +1,0 @@
-git init
-git add .
-git commit -m "Deploy History Chronotope 5kl"
-git branch -M main
-git remote add origin https://github.com/DVDmagicLAB/history-chronotope-5kl.git
-git push -u origin main

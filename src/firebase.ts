@@ -94,6 +94,34 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
+export function describeFirestoreError(error: unknown, fallbackMessage: string): string {
+  const raw = error instanceof Error ? error.message : String(error || '');
+  let innerMsg = raw;
+  try {
+    const parsed = JSON.parse(raw) as Partial<FirestoreErrorInfo>;
+    if (typeof parsed.error === 'string' && parsed.error.trim()) {
+      innerMsg = parsed.error;
+    }
+  } catch {
+    // not JSON-wrapped
+  }
+
+  const lower = innerMsg.toLowerCase();
+  if (lower.includes('permission') || lower.includes('insufficient')) {
+    return 'Сервер відхилив запис (недостатньо прав або застаріла сесія). Оновіть сторінку, увійдіть повторно та спробуйте ще раз.';
+  }
+  if (lower.includes('offline') || lower.includes('unavailable') || lower.includes('network') || lower.includes('failed to fetch')) {
+    return 'Немає зв’язку із сервером. Перевірте інтернет — ваші відповіді збережено локально, спробуйте здати ще раз.';
+  }
+  if (lower.includes('quota') || lower.includes('resource-exhausted')) {
+    return 'Перевищено ліміт запитів до хмарної бази. Спробуйте трохи пізніше або зверніться до вчителя.';
+  }
+  if (lower.includes('unauthenticated')) {
+    return 'Сесія входу Google завершилася. Увійдіть повторно та натисніть «Здати роботу».';
+  }
+  return fallbackMessage;
+}
+
 async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
@@ -220,14 +248,21 @@ export async function saveUserProfile(
   hasExistingProfile: boolean
 ): Promise<CloudUserProfile> {
   const path = `users/${uid}`;
-  const cleanName = sanitizeString(fullName, 160);
-  const cleanClass = sanitizeString(className, 80);
+  const rawName = sanitizeString(fullName, 160);
+  const cleanName = rawName.length >= 2 ? rawName : sanitizeString(auth.currentUser?.displayName || 'Учень', 160);
+  const rawClass = sanitizeString(className, 80);
+  const cleanClass = rawClass.length >= 1 ? rawClass : '5 клас';
   const cleanNote = sanitizeString(note, 240);
-  const cleanEmail = sanitizeString(email, 254);
+  const cleanEmail = sanitizeString(auth.currentUser?.email || email, 254);
 
+  let operation: OperationType = hasExistingProfile ? OperationType.UPDATE : OperationType.CREATE;
   try {
     const ref = doc(db, 'users', uid);
-    if (hasExistingProfile) {
+    const existingSnap = await getDoc(ref);
+    const existsInCloud = existingSnap.exists();
+    operation = existsInCloud ? OperationType.UPDATE : OperationType.CREATE;
+
+    if (existsInCloud) {
       await updateDoc(ref, {
         fullName: cleanName,
         className: cleanClass,
@@ -254,11 +289,7 @@ export async function saveUserProfile(
       note: cleanNote,
     };
   } catch (error) {
-    handleFirestoreError(
-      error,
-      hasExistingProfile ? OperationType.UPDATE : OperationType.CREATE,
-      path
-    );
+    handleFirestoreError(error, operation, path);
   }
 }
 
@@ -302,19 +333,24 @@ export async function submitStudentWorkToFirestore(
   const path = `submissions/${uid}`;
   const answers = sanitizeAnswersForFirestore(rawAnswers);
   const graded = gradeAuto(answers);
-  const autoSummary = {
-    gr1: graded.gr1,
-    gr2: graded.gr2,
-    gr3: graded.gr3,
-    totalAuto: graded.totalAuto,
-  };
+  const gr1 = clampInt(graded.gr1, 0, 12);
+  const gr2 = clampInt(graded.gr2, 0, 8);
+  const gr3 = clampInt(graded.gr3, 0, 4);
+  const totalAuto = gr1 + gr2 + gr3;
+  const autoSummary = { gr1, gr2, gr3, totalAuto };
   const cleanIntegrity = sanitizeIntegrityForFirestore(rawIntegrity);
+
+  const rawName = sanitizeString(profile.fullName || auth.currentUser?.displayName || '', 160);
+  const cleanName = rawName.length >= 2 ? rawName : 'Учень 5 класу';
+  const rawClass = sanitizeString(profile.className || '', 80);
+  const cleanClass = rawClass.length >= 1 ? rawClass : '5 клас';
+  const cleanEmail = sanitizeString(auth.currentUser?.email || email, 254);
 
   const payload = {
     uid,
-    email: sanitizeString(email, 254),
-    fullName: sanitizeString(profile.fullName, 160),
-    className: sanitizeString(profile.className, 80),
+    email: cleanEmail,
+    fullName: cleanName,
+    className: cleanClass,
     note: sanitizeString(profile.note, 240),
     oopNoTimer: Boolean(oopNoTimer),
     answers,
@@ -323,7 +359,7 @@ export async function submitStudentWorkToFirestore(
     submittedAt: serverTimestamp(),
     rubricMarks: createEmptyRubricMarks(),
     openPoints: 0,
-    finalRaw: autoSummary.totalAuto,
+    finalRaw: totalAuto,
     finalGrade: 0,
     finalLevel: 'На перевірці',
     teacherComment: '',
@@ -332,9 +368,19 @@ export async function submitStudentWorkToFirestore(
 
   try {
     const ref = doc(db, 'submissions', uid);
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      return existingSnap.data() as CloudSubmission;
+    }
     await setDoc(ref, payload);
     const snap = await getDoc(ref);
-    return snap.data() as CloudSubmission;
+    if (snap.exists()) {
+      return snap.data() as CloudSubmission;
+    }
+    return {
+      ...payload,
+      submittedAt: Timestamp.now(),
+    } as CloudSubmission;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }

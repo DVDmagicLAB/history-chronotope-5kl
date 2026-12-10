@@ -9,6 +9,8 @@ import { LogIn, LogOut, Sun, Moon, Lock } from 'lucide-react';
 import {
   auth,
   googleProvider,
+  isTeacherAdmin,
+  describeFirestoreError,
   CloudUserProfile,
   CloudSubmission,
   IntegrityReport,
@@ -366,6 +368,15 @@ function MainAppContent() {
     return unsub;
   }, [notify, restoreLocalDraft]);
 
+  const canAccessTeacherTab = !user || isTeacherAdmin(user);
+
+  // Immediately return authenticated non-teacher users to the student workspace
+  useEffect(() => {
+    if (user && !isTeacherAdmin(user) && mainTab === 'teacher') {
+      setMainTab('student');
+    }
+  }, [user, mainTab]);
+
   // Exam timer runs only while on Step 3 (exam) and not in OOP no-timer mode
   useEffect(() => {
     if (studentStage !== 'exam' || mainTab !== 'student' || oopNoTimer) return;
@@ -573,10 +584,36 @@ function MainAppContent() {
   };
 
   const handleConfirmCloudSubmit = async () => {
-    if (!user || !user.email || !cloudProfile) return;
     setConfirmSubmitOpen(false);
+    if (!user || !user.email) {
+      notify('error', 'Сесія Google неактивна. Увійдіть повторно, щоб здати роботу.');
+      return;
+    }
+    if (!cloudProfile) {
+      notify('error', 'Спочатку збережіть профіль учня на Кроці 1.');
+      setStudentStage('auth');
+      return;
+    }
+
     setSubmittingWork(true);
     try {
+      const existing = await fetchStudentSubmission(user.uid);
+      if (existing) {
+        setCloudSubmission(existing);
+        const unlocked = createInitialIntegrityState();
+        integrityRef.current = unlocked;
+        setIntegrity(unlocked);
+        setStudentStage('status');
+        try {
+          localStorage.removeItem(DRAFT_STORAGE_PREFIX + user.uid);
+        } catch {
+          // ignore
+        }
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        notify('info', 'Роботу вже було здано раніше — відкрито ваш збережений результат.');
+        return;
+      }
+
       const curInt = integrityRef.current;
       const integrityPayload: IntegrityReport = {
         pledgeAccepted: curInt.pledgeAccepted,
@@ -611,8 +648,14 @@ function MainAppContent() {
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
       notify('success', 'Роботу успішно здано та записано в журнал вчителя!');
-    } catch {
-      notify('error', 'Помилка під час здачі роботи. Можливо, роботу вже було здано раніше або зник зв’язок.');
+    } catch (err) {
+      notify(
+        'error',
+        describeFirestoreError(
+          err,
+          'Не вдалося здати роботу. Перевірте інтернет-з’єднання та спробуйте ще раз.'
+        )
+      );
     } finally {
       setSubmittingWork(false);
     }
@@ -790,20 +833,22 @@ function MainAppContent() {
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setMainTab('teacher')}
-              className={`relative py-1 whitespace-nowrap shrink-0 transition-colors ${
-                mainTab === 'teacher'
-                  ? 'text-[#4338CA] dark:text-[#E0A83B] font-semibold'
-                  : 'text-slate-600 dark:text-[#9CA3AF] hover:text-slate-950 dark:hover:text-white'
-              }`}
-            >
-              Панель вчителя
-              {mainTab === 'teacher' && (
-                <span className="absolute right-0 -bottom-[15px] left-0 h-0.5 bg-[#4338CA] dark:bg-[#E0A83B]" />
-              )}
-            </button>
+            {canAccessTeacherTab && (
+              <button
+                type="button"
+                onClick={() => setMainTab('teacher')}
+                className={`relative py-1 whitespace-nowrap shrink-0 transition-colors ${
+                  mainTab === 'teacher'
+                    ? 'text-[#4338CA] dark:text-[#E0A83B] font-semibold'
+                    : 'text-slate-600 dark:text-[#9CA3AF] hover:text-slate-950 dark:hover:text-white'
+                }`}
+              >
+                Панель вчителя
+                {mainTab === 'teacher' && (
+                  <span className="absolute right-0 -bottom-[15px] left-0 h-0.5 bg-[#4338CA] dark:bg-[#E0A83B]" />
+                )}
+              </button>
+            )}
           </nav>
 
           {/* Zone 3: Single auth action */}
@@ -836,7 +881,7 @@ function MainAppContent() {
       {/* Workspace Utility Strip: Stepper + Dual Theme Switcher (outside top bar) */}
       <div className="border-b border-slate-200/70 dark:border-[#2B3440]/80 bg-white/60 dark:bg-[#12161D] no-print">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-          {mainTab === 'student' ? (
+          {mainTab === 'student' || !canAccessTeacherTab ? (
             <nav
               aria-label="Етапи проходження"
               className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500 dark:text-[#9CA3AF]"
@@ -925,7 +970,7 @@ function MainAppContent() {
 
       {/* Main Content Area */}
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
-        {mainTab === 'student' ? (
+        {mainTab === 'student' || !canAccessTeacherTab ? (
           <div className="space-y-6">
             {loadingStudentData ? (
               <section className="mx-auto max-w-xl rounded-2xl border border-slate-200 dark:border-[#2B3440] bg-white dark:bg-[#161B22] p-10 text-center">

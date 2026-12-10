@@ -9,7 +9,7 @@ service cloud.firestore {
 
     // ==================== PRIMITIVES ====================
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
     function incoming() {
@@ -25,7 +25,9 @@ service cloud.firestore {
     }
 
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
     }
 
     function isOwner(userId) {
@@ -33,7 +35,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerified() && request.auth.token.email == 'dvdaydenko@gmail.com';
+      return isVerified() && request.auth.token.email.lower() == 'dvdaydenko@gmail.com';
     }
 
     // ==================== ENTITY VALIDATORS ====================
@@ -82,8 +84,8 @@ service cloud.firestore {
         && a.q7_2 is string && a.q7_2.size() <= 16
         && a.q7_3 is string && a.q7_3.size() <= 16
         && a.q8 is string && a.q8.size() <= 4000
-        && a.q9 is list && a.q9.size() <= 2 && a.q9.hasOnly(['A', 'B', 'C', 'D'])
-        && a.q10 is list && a.q10.size() <= 2 && a.q10.hasOnly(['A', 'B', 'C', 'D'])
+        && a.q9 is list && a.q9.size() <= 2 && (a.q9.size() == 0 || a.q9.hasOnly(['A', 'B', 'C', 'D']))
+        && a.q10 is list && a.q10.size() <= 2 && (a.q10.size() == 0 || a.q10.hasOnly(['A', 'B', 'C', 'D']))
         && a.q11 is string && a.q11.size() <= 4000
         && a.q12 is string && a.q12.size() <= 4000;
     }
@@ -178,7 +180,7 @@ service cloud.firestore {
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
-        && incoming().email == request.auth.token.email
+        && incoming().email.lower() == request.auth.token.email.lower()
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -203,7 +205,7 @@ service cloud.firestore {
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidSubmission(incoming(), userId)
-        && incoming().email == request.auth.token.email
+        && incoming().email.lower() == request.auth.token.email.lower()
         && incoming().status == 'submitted'
         && incoming().submittedAt == request.time
         && !('gradedAt' in incoming())
