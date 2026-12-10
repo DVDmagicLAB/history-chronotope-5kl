@@ -201,11 +201,13 @@ service cloud.firestore {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
 
-      // Single-attempt student submission
+      // Single-attempt student submission or verified teacher JSON backup import
       allow create: if isValidId(userId)
-        && isOwner(userId)
         && isValidSubmission(incoming(), userId)
-        && incoming().email.lower() == request.auth.token.email.lower()
+        && (
+          (isOwner(userId) && incoming().email.lower() == request.auth.token.email.lower())
+          || isAdmin()
+        )
         && incoming().status == 'submitted'
         && incoming().submittedAt == request.time
         && !('gradedAt' in incoming())

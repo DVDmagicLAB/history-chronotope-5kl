@@ -438,3 +438,73 @@ export async function deleteSubmissionForTeacher(uid: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+export async function importBackupSubmissionForTeacher(input: {
+  uid: string;
+  email: string;
+  fullName: string;
+  className: string;
+  note: string;
+  oopNoTimer: boolean;
+  answers: StudentAnswers;
+  integrity?: IntegrityReport;
+}): Promise<{ submission: CloudSubmission; status: 'imported' | 'duplicate' }> {
+  const safeUid = sanitizeString(input.uid, 128).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const docId = safeUid.length >= 1 ? safeUid : `backup_${Date.now()}`;
+  const path = `submissions/${docId}`;
+
+  const answers = sanitizeAnswersForFirestore(input.answers);
+  const graded = gradeAuto(answers);
+  const gr1 = clampInt(graded.gr1, 0, 12);
+  const gr2 = clampInt(graded.gr2, 0, 8);
+  const gr3 = clampInt(graded.gr3, 0, 4);
+  const totalAuto = gr1 + gr2 + gr3;
+  const autoSummary = { gr1, gr2, gr3, totalAuto };
+  const cleanIntegrity = sanitizeIntegrityForFirestore(input.integrity);
+
+  const rawName = sanitizeString(input.fullName, 160);
+  const cleanName = rawName.length >= 2 ? rawName : 'Учень (резервна копія)';
+  const rawClass = sanitizeString(input.className, 80);
+  const cleanClass = rawClass.length >= 1 ? rawClass : '5 клас';
+  const rawEmail = sanitizeString(input.email, 254);
+  const cleanEmail = rawEmail.length >= 3 ? rawEmail : 'backup@offline.local';
+
+  const payload = {
+    uid: docId,
+    email: cleanEmail,
+    fullName: cleanName,
+    className: cleanClass,
+    note: sanitizeString(input.note, 240),
+    oopNoTimer: Boolean(input.oopNoTimer),
+    answers,
+    autoSummary,
+    status: 'submitted' as const,
+    submittedAt: serverTimestamp(),
+    rubricMarks: createEmptyRubricMarks(),
+    openPoints: 0,
+    finalRaw: totalAuto,
+    finalGrade: 0,
+    finalLevel: 'На перевірці',
+    teacherComment: '',
+    ...(cleanIntegrity ? { integrity: cleanIntegrity } : {}),
+  };
+
+  try {
+    const ref = doc(db, 'submissions', docId);
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      return {
+        submission: existingSnap.data() as CloudSubmission,
+        status: 'duplicate',
+      };
+    }
+    await setDoc(ref, payload);
+    const snap = await getDoc(ref);
+    const saved = snap.exists()
+      ? (snap.data() as CloudSubmission)
+      : ({ ...payload, submittedAt: Timestamp.now() } as CloudSubmission);
+    return { submission: saved, status: 'imported' };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}

@@ -11,6 +11,8 @@ import {
   ArrowLeft,
   Type,
   Lock,
+  AlertTriangle,
+  RefreshCw,
 } from 'lucide-react';
 import {
   StudentProfile,
@@ -54,8 +56,11 @@ export interface CloudExamModeConfig {
   email: string;
   submitting: boolean;
   theoryLocked: boolean;
+  submitErrorMessage?: string | null;
   onBackToTheory: () => void;
   onRequestCloudSubmit: () => void;
+  onDownloadBackup: () => void;
+  onRetryCloudSubmit?: () => void;
   onPasteBlocked?: () => void;
 }
 
@@ -1125,33 +1130,87 @@ export const StudentWorkView: React.FC<StudentWorkViewProps> = ({
       {/* Completion Panel */}
       <section className="rounded-2xl border border-[#E2E8F0] dark:border-[#2B3440] bg-white dark:bg-[#161B22] p-5 sm:p-7 shadow-sm dark:shadow-none no-print transition-colors">
         {cloudMode ? (
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h3 className="exam-task-title text-slate-900 dark:text-[#F3F4F6]">Готово до здачі роботи?</h3>
-              <p className="exam-body mt-1 max-w-[64ch] text-slate-600 dark:text-[#B4BCC8]">
-                Перевір усі 12 завдань перед відправкою. Після здачі результати автоматично запишуться в журнал вчителя (1 спроба).
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              {!cloudMode.theoryLocked && (
+          <div className="space-y-5">
+            {cloudMode.submitErrorMessage && (
+              <div
+                role="alert"
+                className="rounded-xl border border-amber-300 dark:border-amber-700/80 bg-amber-50/90 dark:bg-amber-950/35 p-4 sm:p-5"
+              >
+                <div className="flex items-start gap-3">
+                  <AlertTriangle
+                    className="mt-0.5 h-5 w-5 shrink-0 text-amber-700 dark:text-[#E0A83B]"
+                    aria-hidden="true"
+                  />
+                  <div className="space-y-2 flex-1 min-w-0">
+                    <h4 className="font-display text-base font-bold text-slate-950 dark:text-[#F3F4F6]">
+                      Хмарна здача не спрацювала — збережи резервну копію
+                    </h4>
+                    <p className="text-sm text-slate-700 dark:text-[#E5E7EB] leading-relaxed">
+                      {cloudMode.submitErrorMessage} Твої відповіді залишаються збереженими у браузері. Завантаж резервну копію JSON і передай цей файл учителю (у месенджер, пошту або Classroom), або спробуй надіслати роботу ще раз.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2.5 pt-1.5">
+                      <button
+                        type="button"
+                        onClick={cloudMode.onDownloadBackup}
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-700 dark:bg-emerald-600 px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-emerald-800 dark:hover:bg-emerald-500 whitespace-nowrap shadow-xs"
+                      >
+                        <Download className="h-4 w-4" aria-hidden="true" />
+                        <span>Завантажити резервну копію (JSON)</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={cloudMode.submitting}
+                        onClick={cloudMode.onRetryCloudSubmit ?? cloudMode.onRequestCloudSubmit}
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-slate-300 dark:border-[#2B3440] bg-white dark:bg-[#1C232D] px-4 py-2 text-sm font-semibold text-slate-800 dark:text-[#F3F4F6] transition-colors hover:bg-slate-50 dark:hover:bg-[#252E3B] disabled:opacity-60 whitespace-nowrap"
+                      >
+                        <RefreshCw
+                          className={`h-4 w-4 ${cloudMode.submitting ? 'animate-spin' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>{cloudMode.submitting ? 'Повторна спроба...' : 'Спробувати здати ще раз'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h3 className="exam-task-title text-slate-900 dark:text-[#F3F4F6]">Готово до здачі роботи?</h3>
+                <p className="exam-body mt-1 max-w-[64ch] text-slate-600 dark:text-[#B4BCC8]">
+                  Перевір усі 12 завдань перед відправкою. Після здачі результати автоматично запишуться в журнал вчителя (1 спроба). За потреби можеш зберегти резервну копію відповідей у файл JSON.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                {!cloudMode.theoryLocked && (
+                  <button
+                    type="button"
+                    onClick={cloudMode.onBackToTheory}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#CBD5E1] dark:border-[#2B3440] bg-white dark:bg-[#1C232D] px-4 py-2 text-[15px] font-semibold text-slate-700 dark:text-[#E5E7EB] transition-colors hover:bg-[#F6F7FB] dark:hover:bg-[#232C38] whitespace-nowrap"
+                  >
+                    <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                    <span>До теорії</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={cloudMode.onBackToTheory}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#CBD5E1] dark:border-[#2B3440] bg-white dark:bg-[#1C232D] px-4 py-2 text-[15px] font-semibold text-slate-700 dark:text-[#E5E7EB] transition-colors hover:bg-[#F6F7FB] dark:hover:bg-[#232C38] whitespace-nowrap"
+                  onClick={cloudMode.onDownloadBackup}
+                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-[#CBD5E1] dark:border-[#2B3440] bg-white dark:bg-[#1C232D] px-4 py-2.5 text-[15px] font-semibold text-slate-800 dark:text-[#E5E7EB] transition-colors hover:border-[#4338CA] dark:hover:border-[#E0A83B] hover:bg-[#F6F7FB] dark:hover:bg-[#232C38] whitespace-nowrap"
                 >
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                  <span>До теорії</span>
+                  <Download className="h-4 w-4 text-[#4338CA] dark:text-[#E0A83B]" aria-hidden="true" />
+                  <span>Резервна копія (JSON)</span>
                 </button>
-              )}
-              <button
-                type="button"
-                disabled={cloudMode.submitting}
-                onClick={cloudMode.onRequestCloudSubmit}
-                className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-[#4338CA] dark:bg-[#E0A83B] px-5 py-2.5 text-[15px] font-bold text-white dark:text-[#0E1116] transition-colors hover:bg-[#3730A3] dark:hover:bg-[#D49B2A] disabled:opacity-60 whitespace-nowrap"
-              >
-                <Send className="h-4 w-4" aria-hidden="true" />
-                <span>{cloudMode.submitting ? 'Надсилання...' : 'Здати роботу на перевірку'}</span>
-              </button>
+                <button
+                  type="button"
+                  disabled={cloudMode.submitting}
+                  onClick={cloudMode.onRequestCloudSubmit}
+                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-[#4338CA] dark:bg-[#E0A83B] px-5 py-2.5 text-[15px] font-bold text-white dark:text-[#0E1116] transition-colors hover:bg-[#3730A3] dark:hover:bg-[#D49B2A] disabled:opacity-60 whitespace-nowrap"
+                >
+                  <Send className="h-4 w-4" aria-hidden="true" />
+                  <span>{cloudMode.submitting ? 'Надсилання...' : 'Здати роботу на перевірку'}</span>
+                </button>
+              </div>
             </div>
           </div>
         ) : (

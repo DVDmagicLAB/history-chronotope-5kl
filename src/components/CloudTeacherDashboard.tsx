@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { User } from 'firebase/auth';
 import {
   LogIn,
@@ -12,6 +12,7 @@ import {
   Save,
   Trash2,
   Download,
+  Upload,
   Archive,
   CheckCircle2,
   Clock,
@@ -27,6 +28,8 @@ import {
   listAllSubmissionsForTeacher,
   saveTeacherGrading,
   deleteSubmissionForTeacher,
+  importBackupSubmissionForTeacher,
+  describeFirestoreError,
 } from '../firebase';
 import {
   RubricMarks,
@@ -34,11 +37,15 @@ import {
   gradeAuto,
   rawTo12,
   createEmptyRubricMarks,
-  computeSubmissionChecksum,
 } from '../data/diagnosticData';
 import { ConfirmModal } from './ModalsAndToast';
 import { GitHubDeployGuidePanel } from './GitHubDeployGuidePanel';
 import { formatAwayDuration } from '../utils/examIntegrity';
+import {
+  buildStudentBackupPayload,
+  downloadStudentBackupJson,
+  parseStudentBackupJson,
+} from '../utils/backupJson';
 import { LICENSE_INFO } from '../data/licenseInfo';
 
 interface CloudTeacherDashboardProps {
@@ -101,7 +108,9 @@ export const CloudTeacherDashboard: React.FC<CloudTeacherDashboardProps> = ({
   const [rubricMarks, setRubricMarks] = useState<RubricMarks>(createEmptyRubricMarks());
   const [teacherComment, setTeacherComment] = useState('');
   const [savingGrade, setSavingGrade] = useState(false);
+  const [importingBackup, setImportingBackup] = useState(false);
   const [deleteTargetUid, setDeleteTargetUid] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   const isAdmin = isTeacherAdmin(user);
 
@@ -187,31 +196,98 @@ export const CloudTeacherDashboard: React.FC<CloudTeacherDashboardProps> = ({
   };
 
   const handleDownloadStudentJson = (sub: CloudSubmission) => {
-    const payload = {
-      schemaVersion: '1.0',
-      exportedAt: new Date().toISOString(),
-      student: {
-        name: sub.fullName,
-        school: sub.className,
-        date: sub.submittedAt?.toDate ? sub.submittedAt.toDate().toISOString().slice(0, 10) : '',
-        note: sub.note,
-        oopNoTimer: sub.oopNoTimer,
-      },
+    const payload = buildStudentBackupPayload({
+      uid: sub.uid,
+      email: sub.email,
+      fullName: sub.fullName,
+      className: sub.className,
+      date: sub.submittedAt?.toDate ? sub.submittedAt.toDate().toISOString().slice(0, 10) : '',
+      note: sub.note,
+      oopNoTimer: sub.oopNoTimer,
       answers: sub.answers,
-      autoSummary: gradeAuto(sub.answers),
       integrity: sub.integrity ?? null,
-      checksum: computeSubmissionChecksum(sub.answers, sub.fullName),
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: 'application/json;charset=utf-8',
+      source: 'submitted_copy',
     });
-    const safeName = sub.fullName.replace(/[^a-zA-Zа-яА-ЯіІїЇєЄґҐ0-9]/g, '_').slice(0, 32);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `externat_5kl_${safeName || 'uchen'}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadStudentBackupJson(payload, 'externat_5kl');
+  };
+
+  const handleImportJsonFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    setImportingBackup(true);
+    let importedCount = 0;
+    let duplicateCount = 0;
+    let invalidCount = 0;
+    let checksumWarnCount = 0;
+    let firstError = '';
+    const newlyImported: CloudSubmission[] = [];
+
+    try {
+      for (const file of files) {
+        let text = '';
+        try {
+          text = await file.text();
+        } catch {
+          invalidCount++;
+          continue;
+        }
+        const parsed = parseStudentBackupJson(text);
+        if (!parsed.ok) {
+          invalidCount++;
+          if (!firstError) firstError = `${file.name}: ${parsed.error}`;
+          continue;
+        }
+        try {
+          const result = await importBackupSubmissionForTeacher(parsed.data);
+          if (result.status === 'duplicate') {
+            duplicateCount++;
+          } else {
+            importedCount++;
+            if (!parsed.data.checksumValid) checksumWarnCount++;
+            newlyImported.push(result.submission);
+          }
+        } catch (err) {
+          invalidCount++;
+          if (!firstError) {
+            firstError = describeFirestoreError(
+              err,
+              `${file.name}: не вдалося записати резервну копію в базу даних.`
+            );
+          }
+        }
+      }
+
+      if (newlyImported.length > 0) {
+        setSubmissions((prev) => {
+          const existingIds = new Set(newlyImported.map((n) => n.uid));
+          return [...newlyImported, ...prev.filter((item) => !existingIds.has(item.uid))];
+        });
+        if (newlyImported.length === 1 && files.length === 1) {
+          openSubmissionDetail(newlyImported[0]);
+        }
+      }
+
+      if (importedCount > 0) {
+        const parts = [`Імпортовано в журнал: ${importedCount}`];
+        if (duplicateCount > 0) parts.push(`пропущено дублікатів: ${duplicateCount}`);
+        if (invalidCount > 0) parts.push(`помилкових файлів: ${invalidCount}`);
+        if (checksumWarnCount > 0) {
+          parts.push(`увага: у ${checksumWarnCount} файл. не збіглася контрольна сума`);
+        }
+        onNotify(checksumWarnCount > 0 ? 'warning' : 'success', `${parts.join(' · ')}.`);
+      } else if (duplicateCount > 0 && invalidCount === 0) {
+        onNotify(
+          'info',
+          `Робота вже є в журналі (пропущено дублікатів: ${duplicateCount}). Щоб завантажити повторно, спершу скиньте попередню спробу.`
+        );
+      } else {
+        onNotify('error', firstError || 'Не вдалося імпортувати вибраний файл JSON.');
+      }
+    } finally {
+      setImportingBackup(false);
+    }
   };
 
   // ==================== AUTH GATES ====================
@@ -706,15 +782,35 @@ export const CloudTeacherDashboard: React.FC<CloudTeacherDashboardProps> = ({
 
           <div className="flex flex-wrap items-center gap-2.5">
             {sectionTab === 'journal' && (
-              <button
-                type="button"
-                disabled={loadingList}
-                onClick={() => void loadList()}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-slate-300 dark:border-[#2B3440] bg-white dark:bg-[#1C232D] px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 transition-colors hover:border-[#4338CA] dark:hover:border-[#E0A83B] disabled:opacity-60 whitespace-nowrap"
-              >
-                <RefreshCw className={`h-4 w-4 ${loadingList ? 'animate-spin' : ''}`} aria-hidden="true" />
-                <span>Оновити журнал</span>
-              </button>
+              <>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept=".json,application/json"
+                  multiple
+                  onChange={(e) => void handleImportJsonFiles(e)}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={importingBackup}
+                  onClick={() => importInputRef.current?.click()}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#4338CA] dark:bg-[#E0A83B] px-3.5 py-2 text-xs sm:text-sm font-semibold text-white dark:text-[#0E1116] transition-colors hover:bg-[#3730A3] dark:hover:bg-[#F0B94E] disabled:opacity-60 whitespace-nowrap"
+                  title="Завантажити резервні JSON-файли учнів та зберегти їх у журнал"
+                >
+                  <Upload className="h-4 w-4" aria-hidden="true" />
+                  <span>{importingBackup ? 'Імпорт...' : 'Імпортувати JSON-копію'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={loadingList}
+                  onClick={() => void loadList()}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-slate-300 dark:border-[#2B3440] bg-white dark:bg-[#1C232D] px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200 transition-colors hover:border-[#4338CA] dark:hover:border-[#E0A83B] disabled:opacity-60 whitespace-nowrap"
+                >
+                  <RefreshCw className={`h-4 w-4 ${loadingList ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  <span>Оновити журнал</span>
+                </button>
+              </>
             )}
 
             <button

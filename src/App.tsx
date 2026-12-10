@@ -24,9 +24,7 @@ import {
   StudentAnswers,
   createDefaultStudent,
   createEmptyAnswers,
-  gradeAuto,
   calculateProgress,
-  computeSubmissionChecksum,
 } from './data/diagnosticData';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProfileStep, ProfileNextDestination } from './components/AuthProfileStep';
@@ -42,6 +40,7 @@ import {
   ToastMessage,
 } from './components/ModalsAndToast';
 import { computeShuffleSeed, getInitialQ2Order } from './utils/examIntegrity';
+import { buildStudentBackupPayload, downloadStudentBackupJson } from './utils/backupJson';
 import { LICENSE_INFO } from './data/licenseInfo';
 
 type MainTab = 'student' | 'teacher';
@@ -128,6 +127,7 @@ function MainAppContent() {
   const [loadingStudentData, setLoadingStudentData] = useState<boolean>(false);
   const [savingProfile, setSavingProfile] = useState<boolean>(false);
   const [submittingWork, setSubmittingWork] = useState<boolean>(false);
+  const [submitErrorMessage, setSubmitErrorMessage] = useState<string | null>(null);
   const [refreshingStatus, setRefreshingStatus] = useState<boolean>(false);
 
   // Local Exam Draft state (stored per UID in localStorage)
@@ -489,6 +489,7 @@ function MainAppContent() {
       await signOut(auth);
       setCloudProfile(null);
       setCloudSubmission(null);
+      setSubmitErrorMessage(null);
       setStudentStage('auth');
       notify('info', 'Ви вийшли з Google-акаунту.');
     } catch {
@@ -606,10 +607,12 @@ function MainAppContent() {
     }
 
     setSubmittingWork(true);
+    setSubmitErrorMessage(null);
     try {
       const existing = await fetchStudentSubmission(user.uid);
       if (existing) {
         setCloudSubmission(existing);
+        setSubmitErrorMessage(null);
         const unlocked = createInitialIntegrityState();
         integrityRef.current = unlocked;
         setIntegrity(unlocked);
@@ -647,6 +650,7 @@ function MainAppContent() {
         integrityPayload
       );
       setCloudSubmission(submitted);
+      setSubmitErrorMessage(null);
       const unlocked = createInitialIntegrityState();
       integrityRef.current = unlocked;
       setIntegrity(unlocked);
@@ -659,13 +663,12 @@ function MainAppContent() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       notify('success', 'Роботу успішно здано та записано в журнал вчителя!');
     } catch (err) {
-      notify(
-        'error',
-        describeFirestoreError(
-          err,
-          'Не вдалося здати роботу. Перевірте інтернет-з’єднання та спробуйте ще раз.'
-        )
+      const friendlyError = describeFirestoreError(
+        err,
+        'Не вдалося здати роботу. Перевірте інтернет-з’єднання та спробуйте ще раз.'
       );
+      setSubmitErrorMessage(friendlyError);
+      notify('error', friendlyError);
     } finally {
       setSubmittingWork(false);
     }
@@ -702,34 +705,52 @@ function MainAppContent() {
     }
   };
 
+  const handleDownloadCurrentExamBackup = () => {
+    const curInt = integrityRef.current;
+    const integrityPayload: IntegrityReport = {
+      pledgeAccepted: curInt.pledgeAccepted,
+      pledgeAcceptedAt: curInt.pledgeAcceptedAt,
+      tabSwitches: curInt.tabSwitches,
+      awaySeconds: curInt.awaySeconds,
+      pasteAttempts: curInt.pasteAttempts,
+      theoryLocked: curInt.examLocked,
+      shuffleSeed: computeShuffleSeed(user?.uid),
+    };
+    const payload = buildStudentBackupPayload({
+      uid: user?.uid,
+      email: user?.email || undefined,
+      fullName: cloudProfile?.fullName || user?.displayName || 'Учень 5 класу',
+      className: cloudProfile?.className || '5 клас',
+      note: cloudProfile?.note || '',
+      oopNoTimer,
+      answers,
+      integrity: integrityPayload,
+      source: 'student_backup',
+    });
+    downloadStudentBackupJson(payload, 'rezerv_5kl');
+    notify(
+      'success',
+      'Резервну копію відповідей (JSON) збережено на пристрій. За потреби передай цей файл учителю.'
+    );
+  };
+
   const handleDownloadBackupCopy = () => {
     if (!cloudSubmission) return;
-    const payload = {
-      schemaVersion: '1.0',
-      exportedAt: new Date().toISOString(),
-      student: {
-        name: cloudSubmission.fullName,
-        school: cloudSubmission.className,
-        date: cloudSubmission.submittedAt?.toDate
-          ? cloudSubmission.submittedAt.toDate().toISOString().slice(0, 10)
-          : new Date().toISOString().slice(0, 10),
-        note: cloudSubmission.note,
-        oopNoTimer: cloudSubmission.oopNoTimer,
-      },
+    const payload = buildStudentBackupPayload({
+      uid: cloudSubmission.uid,
+      email: cloudSubmission.email,
+      fullName: cloudSubmission.fullName,
+      className: cloudSubmission.className,
+      date: cloudSubmission.submittedAt?.toDate
+        ? cloudSubmission.submittedAt.toDate().toISOString().slice(0, 10)
+        : new Date().toISOString().slice(0, 10),
+      note: cloudSubmission.note,
+      oopNoTimer: cloudSubmission.oopNoTimer,
       answers: cloudSubmission.answers,
-      autoSummary: gradeAuto(cloudSubmission.answers),
-      checksum: computeSubmissionChecksum(cloudSubmission.answers, cloudSubmission.fullName),
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: 'application/json;charset=utf-8',
+      integrity: cloudSubmission.integrity ?? null,
+      source: 'submitted_copy',
     });
-    const safeName = cloudSubmission.fullName.replace(/[^a-zA-Zа-яА-ЯіІїЇєЄґҐ0-9]/g, '_').slice(0, 32);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `externat_5kl_${safeName || 'uchen'}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadStudentBackupJson(payload, 'externat_5kl');
   };
 
   const enterArchiveMode = () => {
@@ -1074,12 +1095,15 @@ function MainAppContent() {
                   email: user.email || '',
                   submitting: submittingWork,
                   theoryLocked: integrity.examLocked,
+                  submitErrorMessage,
                   onBackToTheory: () => {
                     if (integrity.examLocked) return;
                     setStudentStage('theory');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   },
                   onRequestCloudSubmit: () => setConfirmSubmitOpen(true),
+                  onDownloadBackup: handleDownloadCurrentExamBackup,
+                  onRetryCloudSubmit: () => void handleConfirmCloudSubmit(),
                   onPasteBlocked: handlePasteBlocked,
                 }}
                 onUpdateStudent={handleUpdateStudentPartial}

@@ -9,7 +9,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "pattern": "^[a-zA-Z0-9_-]+$",
           "description": "Firebase Auth UID matching the document ID."
         },
         "email": {
@@ -51,15 +51,15 @@
     },
     "Submission": {
       "title": "Submission",
-      "description": "Single-attempt diagnostic exam submission created by a student and graded by the administrator teacher.",
+      "description": "Single-attempt diagnostic exam submission created by a student or imported from a JSON backup by the administrator teacher, then graded by the teacher.",
       "type": "object",
       "properties": {
         "uid": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Student Firebase Auth UID matching the document ID."
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "Student Firebase Auth UID or backup ID matching the document ID."
         },
         "email": {
           "type": "string",
@@ -174,7 +174,7 @@
       "schema": {
         "$ref": "#/entities/Submission"
       },
-      "description": "Stores one immutable diagnostic exam submission per student UID, plus teacher commission grading fields."
+      "description": "Stores one immutable diagnostic exam submission per student UID (or teacher-imported JSON backup), plus teacher commission grading fields."
     }
   }
 }
