@@ -22,12 +22,12 @@ const DEPLOY_CHECKLIST: ChecklistStep[] = [
   {
     id: 'repo',
     title: '1. Завантажено код у репозиторій GitHub (гілка main)',
-    detail: 'Включно з .github/workflows/deploy-pages.yml, firebase-applet-config.json та src/assets/images/.',
+    detail: 'Включно з .github/workflows/deploy-pages.yml, .npmrc, firebase-applet-config.json та src/assets/images/.',
   },
   {
     id: 'pages',
     title: '2. Увімкнено GitHub Pages → Source: GitHub Actions',
-    detail: 'Settings → Pages → Build and deployment → GitHub Actions. Workflow успішно зібрав сайт.',
+    detail: 'Settings → Pages → Source: GitHub Actions. Якщо перший push був раніше — натисни Re-run all jobs у вкладці Actions.',
   },
   {
     id: 'dns',
@@ -180,7 +180,7 @@ export const GitHubDeployGuidePanel: React.FC = () => {
           </pre>
 
           <p className="text-xs text-slate-600 dark:text-[#9CA3AF] leading-relaxed">
-            У репозиторії відкрий <strong className="text-slate-900 dark:text-slate-100">Settings → Pages → Build and deployment → Source</strong> та обери <strong className="text-slate-900 dark:text-slate-100">GitHub Actions</strong>. Файл <code className="font-mono text-[#4338CA] dark:text-[#E0A83B]">.github/workflows/deploy-pages.yml</code> уже додано в проєкт і збере сайт автоматично.
+            У репозиторії відкрий <strong className="text-slate-900 dark:text-slate-100">Settings → Pages → Build and deployment → Source</strong> та обери <strong className="text-slate-900 dark:text-slate-100">GitHub Actions</strong>. Якщо перший push зроблено до цього — відкрий вкладку <strong className="text-slate-900 dark:text-slate-100">Actions</strong> і натисни <strong className="text-slate-900 dark:text-slate-100">Re-run all jobs</strong>. Збірка використовує відносний шлях <code className="font-mono text-[#4338CA] dark:text-[#E0A83B]">./</code>, тому сайт і всі ілюстрації працюють одразу й на <code className="font-mono">github.io/{cleanRepo}/</code>, і на власному піддомені без додаткових налаштувань.
           </p>
         </section>
 

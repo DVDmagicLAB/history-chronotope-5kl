@@ -183,19 +183,20 @@
 
 ## 9. Розгортання через GitHub Pages + власний піддомен (CNAME)
 
-1. **`vite.config.ts`:**
-   - `base: process.env.VITE_BASE_PATH || './'`
+1. **`vite.config.ts` та `.npmrc`:**
+   - `base: command === 'serve' ? '/' : (process.env.VITE_BASE_PATH || './')` — відносний шлях `./` працює одразу й на `https://<user>.github.io/<repo>/`, і на власному піддомені без додаткових змінних.
+   - Файл `.npmrc` (`legacy-peer-deps=true`) усуває конфлікти peer-залежностей `npm ERESOLVE` на серверах GitHub Actions.
    - Плагін `copy-unbundled-src-assets` копіює `/src/assets/images/*` у `dist/src/assets/images/*`.
 2. **GitHub Actions (`.github/workflows/deploy-pages.yml`):**
    - Тригер: `push` у `main` + `workflow_dispatch`.
-   - Стійке встановлення залежностей без прив’язки до конкретного lock-файлу:
+   - Стійке встановлення залежностей без `ERESOLVE` і без жорсткої прив’язки до lock-файлу:
      ```bash
-     if [ -f "package-lock.json" ]; then npm ci; else npm install; fi
+     if [ -f "package-lock.json" ]; then npm ci --legacy-peer-deps; else npm install --legacy-peer-deps; fi
      ```
-   - Збірка з `VITE_BASE_PATH: "/"` (для власного піддомену через `public/CNAME`) або `"/<repo-name>/"` (для стандартного `github.io`).
+   - Перевірка типів (`npm run lint`) → збірка (`VITE_BASE_PATH: './'`) → створення `dist/.nojekyll`, `dist/404.html` та копіювання `CNAME`.
 3. **DNS та Firebase:**
-   - Створити `CNAME`-запис піддомену → `<username>.github.io`.
-   - Додати файл `/public/CNAME` з ім’ям піддомену.
+   - Увімкнути **Settings → Pages → Source: GitHub Actions** (якщо push зроблено раніше — натиснути **Re-run all jobs**).
+   - Створити `CNAME`-запис піддомену → `<username>.github.io` та додати файл `/public/CNAME` з ім’ям піддомену.
    - У Firebase Console → **Authentication → Settings → Authorized domains** додати власний піддомен і `<username>.github.io`.
 
 ---

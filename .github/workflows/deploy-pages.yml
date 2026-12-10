@@ -29,21 +29,25 @@ jobs:
       - name: Install dependencies
         run: |
           if [ -f "package-lock.json" ]; then
-            npm ci
+            npm ci --legacy-peer-deps
           else
-            npm install
+            npm install --legacy-peer-deps
           fi
+
+      - name: Typecheck TypeScript
+        run: npm run lint
 
       - name: Build production bundle
         env:
-          # Для власного піддомену (CNAME) завжди використовуйте '/'.
-          # Якщо тимчасово публікуєте на https://<user>.github.io/<repo>/ без піддомену,
-          # задайте секрет/змінну репозиторію VITE_BASE_PATH='/<repo>/'
-          VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH || '/' }}
+          # Відносний шлях './' автоматично працює і на https://<user>.github.io/<repo>/,
+          # і на власному піддомені (CNAME) без додаткових змінних.
+          VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH || './' }}
         run: npm run build
 
-      - name: Copy CNAME file if present
+      - name: Prepare GitHub Pages static files
         run: |
+          touch dist/.nojekyll
+          cp dist/index.html dist/404.html
           if [ -f "public/CNAME" ]; then
             cp public/CNAME dist/CNAME
           elif [ -f "CNAME" ]; then
