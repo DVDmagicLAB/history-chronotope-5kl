@@ -128,6 +128,7 @@ interface ConfirmModalProps {
   title: string;
   message: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   onConfirm: () => void;
   onClose: () => void;
 }
@@ -137,6 +138,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   title,
   message,
   confirmLabel = 'Очистити',
+  cancelLabel = 'Скасувати',
   onConfirm,
   onClose,
 }) => {
@@ -160,13 +162,13 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           </div>
         </div>
 
-        <div className="mt-6 flex items-center justify-end gap-2.5">
+        <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}
             className="rounded-xl border border-slate-300 dark:border-[#2B3440] bg-white dark:bg-[#1C232D] px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 transition-colors hover:bg-slate-50 dark:hover:bg-[#252E3B] whitespace-nowrap"
           >
-            Скасувати
+            {cancelLabel}
           </button>
           <button
             type="button"
@@ -184,6 +186,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
 interface IntegrityPledgeModalProps {
   isOpen: boolean;
   studentName: string;
+  cancelLabel?: string;
   onAcceptAndStart: () => void;
   onClose: () => void;
 }
@@ -191,6 +194,7 @@ interface IntegrityPledgeModalProps {
 export const IntegrityPledgeModal: React.FC<IntegrityPledgeModalProps> = ({
   isOpen,
   studentName,
+  cancelLabel = 'Повернутися',
   onAcceptAndStart,
   onClose,
 }) => {
@@ -271,7 +275,7 @@ export const IntegrityPledgeModal: React.FC<IntegrityPledgeModalProps> = ({
             onClick={onClose}
             className="min-h-[44px] rounded-xl border border-slate-300 dark:border-[#2B3440] bg-white dark:bg-[#1C232D] px-4 py-2 text-[15px] font-semibold text-slate-700 dark:text-[#E5E7EB] transition-colors hover:bg-slate-50 dark:hover:bg-[#252E3B] whitespace-nowrap"
           >
-            Ще повторити теорію
+            {cancelLabel}
           </button>
           <button
             type="button"

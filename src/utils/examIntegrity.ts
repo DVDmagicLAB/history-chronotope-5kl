@@ -83,9 +83,12 @@ export function getInitialQ2Order(uid?: string): string[] {
   const base = ['A', 'B', 'C', 'D'];
   if (!uid) return base;
   const shuffled = seededShuffle(base, `${uid}:q2_init`);
-  // Ensure initial order never accidentally matches the exact answer key C-B-D-A
-  if (shuffled.join('') === 'CBDA') {
-    return [shuffled[1], shuffled[0], shuffled[2], shuffled[3]];
+  // Guarantee an untouched empty exam always scores 0 auto-points on Q2 (neither first === 'C' nor last === 'A')
+  if (shuffled[0] === 'C') {
+    [shuffled[0], shuffled[1]] = [shuffled[1], shuffled[0]];
+  }
+  if (shuffled[3] === 'A') {
+    [shuffled[2], shuffled[3]] = [shuffled[3], shuffled[2]];
   }
   return shuffled;
 }

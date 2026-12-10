@@ -29,7 +29,7 @@ import {
   computeSubmissionChecksum,
 } from './data/diagnosticData';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { AuthProfileStep } from './components/AuthProfileStep';
+import { AuthProfileStep, ProfileNextDestination } from './components/AuthProfileStep';
 import { SemesterTheoryStep } from './components/SemesterTheoryStep';
 import { StudentWorkView } from './components/StudentWorkView';
 import { StudentSubmissionStatus } from './components/StudentSubmissionStatus';
@@ -496,11 +496,14 @@ function MainAppContent() {
     }
   };
 
-  const handleSaveProfileAndContinue = async (data: {
-    fullName: string;
-    className: string;
-    note: string;
-  }) => {
+  const handleSaveProfileAndContinue = async (
+    data: {
+      fullName: string;
+      className: string;
+      note: string;
+    },
+    destination: ProfileNextDestination = 'exam'
+  ) => {
     if (!user || !user.email) return;
     setSavingProfile(true);
     try {
@@ -513,8 +516,15 @@ function MainAppContent() {
         Boolean(cloudProfile)
       );
       setCloudProfile(saved);
-      setStudentStage('theory');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (destination === 'theory') {
+        setStudentStage('theory');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (integrityRef.current.examLocked || integrityRef.current.pledgeAccepted) {
+        setStudentStage('exam');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else {
+        setPledgeModalOpen(true);
+      }
     } catch {
       notify('error', 'Не вдалося зберегти профіль. Перевірте підключення та спробуйте ще раз.');
     } finally {
@@ -760,7 +770,7 @@ function MainAppContent() {
 
   const stageLabels: { id: StudentStage; num: string; label: string }[] = [
     { id: 'auth', num: '1', label: 'Авторизація і профіль' },
-    { id: 'theory', num: '2', label: 'Студія теорії' },
+    { id: 'theory', num: '2', label: 'Студія теорії (за бажанням)' },
     { id: 'exam', num: '3', label: 'Діагностична робота' },
     { id: 'status', num: '4', label: 'Результат здачі' },
   ];
@@ -793,11 +803,56 @@ function MainAppContent() {
   const completedTasks = countCompletedTasks(answers, initialQ2Order);
   const completionPct = calculateProgress(answers, initialQ2Order);
   const missingTasks = Math.max(0, 12 - completedTasks);
+  const hasAnyTouchedAnswer = Boolean(
+    answers.q1a ||
+      answers.q1b ||
+      answers.q2.join('') !== initialQ2Order.join('') ||
+      answers.q3_1 ||
+      answers.q3_2 ||
+      answers.q3_formula ||
+      answers.q3_num.trim() ||
+      answers.q4_1 ||
+      answers.q4_2 ||
+      answers.q4_3 ||
+      answers.q5a ||
+      answers.q5b ||
+      answers.q6_1 ||
+      answers.q6_2 ||
+      answers.q6_3 ||
+      answers.q7_1 ||
+      answers.q7_2 ||
+      answers.q7_3 ||
+      answers.q8.trim() ||
+      answers.q9.length > 0 ||
+      answers.q10.length > 0 ||
+      answers.q11.trim() ||
+      answers.q12.trim()
+  );
 
-  const submitWarningMessage =
-    missingTasks > 0
-      ? `Заповнено ${completedTasks} із 12 завдань (${completionPct}%). Ще не повністю заповнено ${missingTasks} завд. Після підтвердження відповіді буде зафіксовано в журналі вчителя без можливості редагування (1 спроба).`
-      : `Усі 12 завдань заповнено (${completionPct}%). Після підтвердження відповіді будуть зафіксовані в журналі вчителя — змінити їх після відправки буде неможливо.`;
+  const isCompletelyEmpty = !hasAnyTouchedAnswer;
+  const submitModalTitle = isCompletelyEmpty
+    ? 'Увага: робота порожня! Усе одно здати?'
+    : completedTasks === 0
+    ? 'Увага: жодне завдання ще не завершено!'
+    : missingTasks > 0
+    ? 'Здати незавершену роботу?'
+    : 'Здати діагностичну роботу?';
+
+  const submitWarningMessage = isCompletelyEmpty
+    ? 'Ти ще не заповнив(ла) жодного з 12 завдань (0%). Якщо підтвердиш здачу зараз, у журнал вчителя буде передано порожній бланк (0 автобалів) без можливості повторної спроби. Повернутися до завдань чи все одно здати?'
+    : completedTasks === 0
+    ? 'Жодне з 12 завдань ще не заповнено повністю (0%). Якщо підтвердиш здачу зараз, роботу буде зафіксовано в журналі вчителя без можливості редагування (1 спроба).'
+    : missingTasks > 0
+    ? `Заповнено ${completedTasks} із 12 завдань (${completionPct}%). Незаповнених завдань: ${missingTasks}. Після підтвердження відповіді буде зафіксовано в журналі вчителя без можливості редагування (1 спроба).`
+    : `Усі 12 завдань заповнено (${completionPct}%). Після підтвердження відповіді будуть зафіксовані в журналі вчителя — змінити їх після відправки буде неможливо.`;
+
+  const submitConfirmLabel = isCompletelyEmpty
+    ? 'Так, здати порожню роботу'
+    : completedTasks === 0
+    ? 'Усе одно здати'
+    : 'Підтвердити та здати';
+
+  const submitCancelLabel = missingTasks > 0 ? 'Повернутися до завдань' : 'Скасувати';
 
   return (
     <div className="min-h-screen bg-[#F6F7FB] text-[#0F172A] dark:bg-[#0E1116] dark:text-[#F3F4F6] flex flex-col transition-colors duration-200">
@@ -1119,6 +1174,7 @@ function MainAppContent() {
       <IntegrityPledgeModal
         isOpen={pledgeModalOpen}
         studentName={cloudProfile?.fullName || user?.displayName || ''}
+        cancelLabel={studentStage === 'theory' ? 'Ще повторити теорію' : 'Повернутися'}
         onAcceptAndStart={handleAcceptPledgeAndStart}
         onClose={() => setPledgeModalOpen(false)}
       />
@@ -1126,9 +1182,10 @@ function MainAppContent() {
       {/* Confirm Cloud Submission Modal */}
       <ConfirmModal
         isOpen={confirmSubmitOpen}
-        title="Здати діагностичну роботу?"
+        title={submitModalTitle}
         message={submitWarningMessage}
-        confirmLabel="Підтвердити та здати"
+        confirmLabel={submitConfirmLabel}
+        cancelLabel={submitCancelLabel}
         onConfirm={handleConfirmCloudSubmit}
         onClose={() => setConfirmSubmitOpen(false)}
       />

@@ -7,10 +7,12 @@ import {
   CheckCircle2,
   ShieldCheck,
   BookOpen,
-  ClipboardCheck,
-  UserCheck,
+  Clock,
+  Lock,
 } from 'lucide-react';
 import { CloudUserProfile } from '../firebase';
+
+export type ProfileNextDestination = 'exam' | 'theory';
 
 interface AuthProfileStepProps {
   user: User | null;
@@ -20,10 +22,32 @@ interface AuthProfileStepProps {
   savingProfile: boolean;
   onSignInGoogle: () => void;
   onSignOut: () => void;
-  onSaveProfileAndContinue: (data: { fullName: string; className: string; note: string }) => void;
+  onSaveProfileAndContinue: (
+    data: { fullName: string; className: string; note: string },
+    destination: ProfileNextDestination
+  ) => void;
 }
 
 const CLASS_SUGGESTIONS = ['5-А', '5-Б', '5-В'];
+
+const STUDENT_ACTION_PLAN = [
+  {
+    num: '1',
+    text: 'Увійди через Google-акаунт і заповни свій профіль (ПІБ та клас).',
+  },
+  {
+    num: '2',
+    text: 'За бажанням переглянь Студію теорії — цей крок необов’язковий, його можна пропустити.',
+  },
+  {
+    num: '3',
+    text: 'Виконай 12 завдань і натисни «Здати роботу на перевірку».',
+  },
+  {
+    num: '4',
+    text: 'Отримай підсумкову 12-бальну оцінку після перевірки відкритих завдань учителем.',
+  },
+];
 
 export const AuthProfileStep: React.FC<AuthProfileStepProps> = ({
   user,
@@ -38,6 +62,7 @@ export const AuthProfileStep: React.FC<AuthProfileStepProps> = ({
   const [fullName, setFullName] = useState('');
   const [className, setClassName] = useState('');
   const [validationError, setValidationError] = useState('');
+  const [pendingDestination, setPendingDestination] = useState<ProfileNextDestination | null>(null);
 
   useEffect(() => {
     if (existingProfile) {
@@ -48,8 +73,13 @@ export const AuthProfileStep: React.FC<AuthProfileStepProps> = ({
     }
   }, [existingProfile, user]);
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    if (!savingProfile) {
+      setPendingDestination(null);
+    }
+  }, [savingProfile]);
+
+  const submitForDestination = (destination: ProfileNextDestination) => {
     const trimmedName = fullName.trim();
     const trimmedClass = className.trim();
     if (trimmedName.length < 2) {
@@ -61,11 +91,20 @@ export const AuthProfileStep: React.FC<AuthProfileStepProps> = ({
       return;
     }
     setValidationError('');
-    onSaveProfileAndContinue({
-      fullName: trimmedName,
-      className: trimmedClass,
-      note: existingProfile?.note || '',
-    });
+    setPendingDestination(destination);
+    onSaveProfileAndContinue(
+      {
+        fullName: trimmedName,
+        className: trimmedClass,
+        note: existingProfile?.note || '',
+      },
+      destination
+    );
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    submitForDestination('exam');
   };
 
   if (authLoading) {
@@ -79,62 +118,56 @@ export const AuthProfileStep: React.FC<AuthProfileStepProps> = ({
   return (
     <section className="rounded-2xl border border-slate-200/90 dark:border-[#2B3440] bg-white dark:bg-[#161B22] overflow-hidden shadow-sm dark:shadow-none">
       <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-        {/* Left Column: Vibrant Educational Light / Rich Graphite-Gold Dark Hero Panel */}
+        {/* Left Column: Concise Action Plan & Conditions Memo */}
         <div className="lg:col-span-6 flex flex-col justify-between bg-gradient-to-br from-[#EEF2FF] via-[#F5F7FF] to-[#ECFDF5] dark:from-[#161B22] dark:via-[#141920] dark:to-[#1C1914] p-7 sm:p-9 lg:p-11 border-b border-slate-200 dark:border-[#2B3440] lg:border-b-0 lg:border-r">
           <div>
-            <p className="text-xs font-semibold text-[#4338CA] dark:text-[#E0A83B]">
-              Вступ до історії України та громадянської освіти · 5 клас · І семестр 2026/2027
-            </p>
-            <h1 className="mt-3 text-3xl sm:text-4xl font-semibold text-slate-950 dark:text-[#F3F4F6] leading-[1.16]">
+            <h1 className="text-3xl sm:text-4xl font-semibold text-slate-950 dark:text-[#F3F4F6] leading-[1.16]">
               Семестрова діагностична робота
             </h1>
-            <p className="mt-4 text-base text-slate-700 dark:text-[#D1D5DB] leading-relaxed">
-              Пройди шлях дослідника історії за три зрозумілі кроки: увійди через Google, повтори матеріал у новій інтерактивній студії теорії (§ 1–14) та виконай 12 завдань із миттєвою фіксацією результату в журналі вчителя.
-            </p>
+
+            <div className="mt-6">
+              <p className="font-mono text-xs font-semibold uppercase tracking-wider text-[#4338CA] dark:text-[#E0A83B]">
+                Короткий план дій для учня
+              </p>
+              <ol className="mt-3.5 space-y-3">
+                {STUDENT_ACTION_PLAN.map((item) => (
+                  <li key={item.num} className="flex items-start gap-3">
+                    <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#4338CA] dark:bg-[#E0A83B] font-mono text-xs font-bold text-white dark:text-[#0E1116] tabular-nums">
+                      {item.num}
+                    </span>
+                    <span className="text-[15px] leading-snug text-slate-800 dark:text-[#E5E7EB]">
+                      {item.text}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
           </div>
 
-          <div className="mt-8 space-y-3.5 border-t border-slate-300/60 dark:border-[#2B3440] pt-6">
-            <div className="flex items-start gap-3.5 rounded-xl bg-white/85 dark:bg-[#1C232D] border border-indigo-200/70 dark:border-[#2B3440] p-4">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#4338CA]/10 text-[#4338CA] dark:bg-[#E0A83B]/15 dark:text-[#E0A83B]">
-                <UserCheck className="h-4 w-4" aria-hidden="true" />
-              </div>
-              <div>
-                <p className="font-display text-[15px] font-semibold text-slate-900 dark:text-[#F3F4F6]">
-                  1. Профіль учня та вхід Google
-                </p>
-                <p className="mt-0.5 text-[14px] text-slate-600 dark:text-[#B4BCC8]">
-                  Закріплює роботу за тобою й відкриває доступ до оцінки комісії.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-3.5 rounded-xl bg-white/85 dark:bg-[#1C232D] border border-emerald-200/70 dark:border-[#2B3440] p-4">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-600/10 text-emerald-700 dark:bg-teal-400/15 dark:text-teal-300">
-                <BookOpen className="h-4 w-4" aria-hidden="true" />
-              </div>
-              <div>
-                <p className="font-display text-[15px] font-semibold text-slate-900 dark:text-[#F3F4F6]">
-                  2. Інтерактивна студія теорії
-                </p>
-                <p className="mt-0.5 text-[14px] text-slate-600 dark:text-[#B4BCC8]">
-                  5 коротких уроків з ілюстраціями, міні-перевірками, словником і шпаргалкою.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-3.5 rounded-xl bg-white/85 dark:bg-[#1C232D] border border-amber-200/70 dark:border-[#2B3440] p-4">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-700 dark:bg-[#E0A83B]/15 dark:text-[#E0A83B]">
-                <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
-              </div>
-              <div>
-                <p className="font-display text-[15px] font-semibold text-slate-900 dark:text-[#F3F4F6]">
-                  3. Діагностична робота (12 завдань)
-                </p>
-                <p className="mt-0.5 text-[14px] text-slate-600 dark:text-[#B4BCC8]">
-                  36 сирих балів → 12-бальна шкала · чернетка зберігається автоматично.
-                </p>
-              </div>
-            </div>
+          <div className="mt-8 border-t border-slate-300/60 dark:border-[#2B3440] pt-5">
+            <p className="font-mono text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-[#9CA3AF]">
+              Основні умови
+            </p>
+            <ul className="mt-3 space-y-2 text-[14px] text-slate-700 dark:text-[#D1D5DB]">
+              <li className="flex items-start gap-2.5">
+                <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#4338CA] dark:text-[#E0A83B]" aria-hidden="true" />
+                <span>
+                  <strong className="font-semibold text-slate-900 dark:text-[#F3F4F6]">45 хвилин</strong> — чернетка зберігається автоматично (доступний режим без таймера для ООП).
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-teal-400" aria-hidden="true" />
+                <span>
+                  <strong className="font-semibold text-slate-900 dark:text-[#F3F4F6]">1 спроба</strong> — після підтвердження здачі відповіді фіксуються в журналі вчителя.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-[#E0A83B]" aria-hidden="true" />
+                <span>
+                  <strong className="font-semibold text-slate-900 dark:text-[#F3F4F6]">Доброчесність</strong> — відповіді формулюються самостійно без вставки тексту, а теорія закривається на час роботи.
+                </span>
+              </li>
+            </ul>
           </div>
         </div>
 
@@ -143,7 +176,7 @@ export const AuthProfileStep: React.FC<AuthProfileStepProps> = ({
           {!user ? (
             <div className="max-w-md mx-auto w-full text-center lg:text-left">
               <p className="font-mono text-xs font-semibold text-[#4338CA] dark:text-[#E0A83B]">
-                Крок 1 із 3 · Авторизація
+                Крок 1 · Авторизація
               </p>
               <h2 className="mt-2 text-2xl sm:text-3xl font-semibold text-slate-950 dark:text-[#F3F4F6]">
                 Увійди через Google-акаунт
@@ -171,7 +204,7 @@ export const AuthProfileStep: React.FC<AuthProfileStepProps> = ({
             <form onSubmit={handleSubmit} className="space-y-5 max-w-md mx-auto w-full">
               <div>
                 <p className="font-mono text-xs font-semibold text-[#4338CA] dark:text-[#E0A83B]">
-                  Крок 1 із 3 · Дані учня
+                  Крок 1 · Дані учня
                 </p>
                 <h2 className="mt-1.5 text-2xl font-semibold text-slate-950 dark:text-[#F3F4F6]">
                   Заповни профіль перед початком
@@ -256,19 +289,40 @@ export const AuthProfileStep: React.FC<AuthProfileStepProps> = ({
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-slate-200 dark:border-[#2B3440] pt-5">
-                <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 dark:text-[#9CA3AF]">
+              <div className="space-y-3 border-t border-slate-200 dark:border-[#2B3440] pt-5">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                  <button
+                    type="submit"
+                    disabled={savingProfile}
+                    className="inline-flex flex-1 min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[#4338CA] dark:bg-[#E0A83B] px-5 py-2.5 text-sm font-semibold text-white dark:text-[#0E1116] transition-colors hover:bg-[#3730A3] dark:hover:bg-[#F0B94E] disabled:opacity-60 whitespace-nowrap shadow-sm"
+                  >
+                    <span>
+                      {savingProfile && pendingDestination === 'exam'
+                        ? 'Збереження...'
+                        : 'Почати роботу'}
+                    </span>
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={savingProfile}
+                    onClick={() => submitForDestination('theory')}
+                    className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-slate-300 dark:border-[#2B3440] bg-white dark:bg-[#1C232D] px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-[#E5E7EB] transition-colors hover:bg-slate-50 dark:hover:bg-[#252E3B] disabled:opacity-60 whitespace-nowrap"
+                  >
+                    <BookOpen className="h-4 w-4 text-[#4338CA] dark:text-[#E0A83B]" aria-hidden="true" />
+                    <span>
+                      {savingProfile && pendingDestination === 'theory'
+                        ? 'Збереження...'
+                        : 'Студія теорії (за бажанням)'}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-[#9CA3AF]">
                   <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
-                  <span>Дані бачить лише вчитель</span>
-                </span>
-                <button
-                  type="submit"
-                  disabled={savingProfile}
-                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-[#4338CA] dark:bg-[#E0A83B] px-5 py-2.5 text-sm font-semibold text-white dark:text-[#0E1116] transition-colors hover:bg-[#3730A3] dark:hover:bg-[#F0B94E] disabled:opacity-60 whitespace-nowrap shadow-sm"
-                >
-                  <span>{savingProfile ? 'Збереження...' : 'Далі: Студія теорії'}</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </button>
+                  <span>Дані профілю бачить лише вчитель курсу</span>
+                </div>
               </div>
             </form>
           )}
