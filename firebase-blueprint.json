@@ -1,0 +1,180 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Student or teacher profile associated with a Google-authenticated Firebase user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Verified Google account email."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160,
+          "description": "Student full name (ПІБ)."
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Student class or external study group."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Optional note such as OOP, abroad, or individual study plan."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial profile creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest profile update."
+        }
+      },
+      "required": ["uid", "email", "fullName", "className", "note", "createdAt", "updatedAt"]
+    },
+    "Submission": {
+      "title": "Submission",
+      "description": "Single-attempt diagnostic exam submission created by a student and graded by the administrator teacher.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Student Firebase Auth UID matching the document ID."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254,
+          "description": "Student verified Google email."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160,
+          "description": "Student full name snapshot at submission time."
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Student class snapshot at submission time."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Optional note snapshot."
+        },
+        "oopNoTimer": {
+          "type": "boolean",
+          "description": "Whether the student used no-timer OOP mode."
+        },
+        "answers": {
+          "type": "object",
+          "description": "Structured map of answers for all 12 diagnostic tasks (q1a..q12)."
+        },
+        "autoSummary": {
+          "type": "object",
+          "description": "Automatically graded score breakdown (gr1, gr2, gr3, totalAuto out of 24)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["submitted", "graded"],
+          "description": "Submission lifecycle status."
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp recorded upon student submission."
+        },
+        "rubricMarks": {
+          "type": "object",
+          "description": "Teacher rubric checklist marks for open tasks q8, q11, q12."
+        },
+        "openPoints": {
+          "type": "number",
+          "description": "Points awarded by teacher for open tasks (0-12)."
+        },
+        "finalRaw": {
+          "type": "number",
+          "description": "Total raw score out of 36."
+        },
+        "finalGrade": {
+          "type": "number",
+          "description": "Converted 12-point semester grade (0 while ungraded, 1-12 once graded)."
+        },
+        "finalLevel": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Ukrainian achievement level label."
+        },
+        "teacherComment": {
+          "type": "string",
+          "maxLength": 1500,
+          "description": "Optional teacher feedback comment for student and parents."
+        },
+        "gradedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when teacher saved the commission grade."
+        },
+        "integrity": {
+          "type": "object",
+          "description": "Optional academic integrity summary recorded during the exam (pledge, tab switches, away seconds, paste attempts, theory lock, deterministic shuffle seed)."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "fullName",
+        "className",
+        "note",
+        "oopNoTimer",
+        "answers",
+        "autoSummary",
+        "status",
+        "submittedAt",
+        "rubricMarks",
+        "openPoints",
+        "finalRaw",
+        "finalGrade",
+        "finalLevel",
+        "teacherComment"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Stores verified student profile details (ПІБ, class, note). Restricted to document owner and administrator."
+    },
+    "/submissions/{userId}": {
+      "schema": {
+        "$ref": "#/entities/Submission"
+      },
+      "description": "Stores one immutable diagnostic exam submission per student UID, plus teacher commission grading fields."
+    }
+  }
+}

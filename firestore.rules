@@ -1,0 +1,241 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default-deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== PRIMITIVES ====================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && request.auth.token.email == 'dvdaydenko@gmail.com';
+    }
+
+    // ==================== ENTITY VALIDATORS ====================
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'className', 'note', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'fullName', 'className', 'note', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 160
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 80
+        && data.note is string && data.note.size() <= 240
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnswers(a) {
+      return a is map
+        && a.keys().hasAll([
+          'q1a', 'q1b', 'q2', 'q3_1', 'q3_2', 'q3_formula', 'q3_num',
+          'q4_1', 'q4_2', 'q4_3', 'q5a', 'q5b',
+          'q6_1', 'q6_2', 'q6_3', 'q7_1', 'q7_2', 'q7_3',
+          'q8', 'q9', 'q10', 'q11', 'q12'
+        ])
+        && a.keys().hasOnly([
+          'q1a', 'q1b', 'q2', 'q3_1', 'q3_2', 'q3_formula', 'q3_num',
+          'q4_1', 'q4_2', 'q4_3', 'q5a', 'q5b',
+          'q6_1', 'q6_2', 'q6_3', 'q7_1', 'q7_2', 'q7_3',
+          'q8', 'q9', 'q10', 'q11', 'q12'
+        ])
+        && a.q1a is string && a.q1a.size() <= 4
+        && a.q1b is string && a.q1b.size() <= 4
+        && a.q2 is list && a.q2.size() == 4 && a.q2.hasOnly(['A', 'B', 'C', 'D'])
+        && a.q3_1 is string && a.q3_1.size() <= 16
+        && a.q3_2 is string && a.q3_2.size() <= 16
+        && a.q3_formula is string && a.q3_formula.size() <= 24
+        && a.q3_num is string && a.q3_num.size() <= 16
+        && a.q4_1 is string && a.q4_1.size() <= 4
+        && a.q4_2 is string && a.q4_2.size() <= 4
+        && a.q4_3 is string && a.q4_3.size() <= 4
+        && a.q5a is string && a.q5a.size() <= 4
+        && a.q5b is string && a.q5b.size() <= 4
+        && a.q6_1 is string && a.q6_1.size() <= 4
+        && a.q6_2 is string && a.q6_2.size() <= 4
+        && a.q6_3 is string && a.q6_3.size() <= 4
+        && a.q7_1 is string && a.q7_1.size() <= 16
+        && a.q7_2 is string && a.q7_2.size() <= 16
+        && a.q7_3 is string && a.q7_3.size() <= 16
+        && a.q8 is string && a.q8.size() <= 4000
+        && a.q9 is list && a.q9.size() <= 2 && a.q9.hasOnly(['A', 'B', 'C', 'D'])
+        && a.q10 is list && a.q10.size() <= 2 && a.q10.hasOnly(['A', 'B', 'C', 'D'])
+        && a.q11 is string && a.q11.size() <= 4000
+        && a.q12 is string && a.q12.size() <= 4000;
+    }
+
+    function isValidAutoSummary(s) {
+      return s is map
+        && s.keys().hasAll(['gr1', 'gr2', 'gr3', 'totalAuto'])
+        && s.keys().hasOnly(['gr1', 'gr2', 'gr3', 'totalAuto'])
+        && s.gr1 is int && s.gr1 >= 0 && s.gr1 <= 12
+        && s.gr2 is int && s.gr2 >= 0 && s.gr2 <= 8
+        && s.gr3 is int && s.gr3 >= 0 && s.gr3 <= 4
+        && s.totalAuto is int && s.totalAuto >= 0 && s.totalAuto <= 24
+        && s.totalAuto == (s.gr1 + s.gr2 + s.gr3);
+    }
+
+    function isValidRubricGroup(g) {
+      return g is map
+        && g.keys().hasAll(['c1', 'c2', 'c3', 'c4'])
+        && g.keys().hasOnly(['c1', 'c2', 'c3', 'c4'])
+        && g.c1 is bool && g.c2 is bool && g.c3 is bool && g.c4 is bool;
+    }
+
+    function isValidRubricMarks(r) {
+      return r is map
+        && r.keys().hasAll(['q8', 'q11', 'q12'])
+        && r.keys().hasOnly(['q8', 'q11', 'q12'])
+        && isValidRubricGroup(r.q8)
+        && isValidRubricGroup(r.q11)
+        && isValidRubricGroup(r.q12);
+    }
+
+    function isBlankRubricGroup(g) {
+      return g.c1 == false && g.c2 == false && g.c3 == false && g.c4 == false;
+    }
+
+    function isValidIntegrity(i) {
+      return i is map
+        && i.keys().hasAll([
+          'pledgeAccepted', 'pledgeAcceptedAt', 'tabSwitches',
+          'awaySeconds', 'pasteAttempts', 'theoryLocked', 'shuffleSeed'
+        ])
+        && i.keys().hasOnly([
+          'pledgeAccepted', 'pledgeAcceptedAt', 'tabSwitches',
+          'awaySeconds', 'pasteAttempts', 'theoryLocked', 'shuffleSeed'
+        ])
+        && i.pledgeAccepted is bool
+        && i.pledgeAcceptedAt is string && i.pledgeAcceptedAt.size() <= 40
+        && i.tabSwitches is int && i.tabSwitches >= 0 && i.tabSwitches <= 500
+        && i.awaySeconds is int && i.awaySeconds >= 0 && i.awaySeconds <= 86400
+        && i.pasteAttempts is int && i.pasteAttempts >= 0 && i.pasteAttempts <= 500
+        && i.theoryLocked is bool
+        && i.shuffleSeed is string && i.shuffleSeed.size() <= 32;
+    }
+
+    function isValidSubmission(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'fullName', 'className', 'note', 'oopNoTimer',
+          'answers', 'autoSummary', 'status', 'submittedAt',
+          'rubricMarks', 'openPoints', 'finalRaw', 'finalGrade', 'finalLevel', 'teacherComment'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'fullName', 'className', 'note', 'oopNoTimer',
+          'answers', 'autoSummary', 'status', 'submittedAt',
+          'rubricMarks', 'openPoints', 'finalRaw', 'finalGrade', 'finalLevel', 'teacherComment', 'gradedAt', 'integrity'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 160
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 80
+        && data.note is string && data.note.size() <= 240
+        && data.oopNoTimer is bool
+        && isValidAnswers(data.answers)
+        && isValidAutoSummary(data.autoSummary)
+        && data.status is string && (data.status == 'submitted' || data.status == 'graded')
+        && data.submittedAt is timestamp
+        && isValidRubricMarks(data.rubricMarks)
+        && data.openPoints is int && data.openPoints >= 0 && data.openPoints <= 12
+        && data.finalRaw is int && data.finalRaw >= 0 && data.finalRaw <= 36
+        && data.finalRaw == (data.autoSummary.totalAuto + data.openPoints)
+        && data.finalGrade is int && data.finalGrade >= 0 && data.finalGrade <= 12
+        && data.finalLevel is string && data.finalLevel.size() <= 40
+        && data.teacherComment is string && data.teacherComment.size() <= 1500
+        && (!('gradedAt' in data) || data.gradedAt is timestamp)
+        && (!('integrity' in data) || isValidIntegrity(data.integrity));
+    }
+
+    // ==================== /users/{userId} ====================
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && (isOwner(userId) || isAdmin())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'className', 'note', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // ==================== /submissions/{userId} ====================
+    match /submissions/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      // Single-attempt student submission
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidSubmission(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && incoming().status == 'submitted'
+        && incoming().submittedAt == request.time
+        && !('gradedAt' in incoming())
+        && isBlankRubricGroup(incoming().rubricMarks.q8)
+        && isBlankRubricGroup(incoming().rubricMarks.q11)
+        && isBlankRubricGroup(incoming().rubricMarks.q12)
+        && incoming().openPoints == 0
+        && incoming().finalRaw == incoming().autoSummary.totalAuto
+        && incoming().finalGrade == 0
+        && incoming().finalLevel == 'На перевірці'
+        && incoming().teacherComment == '';
+
+      // Commission grading update (admin only, student answers & integrity remain immutable)
+      allow update: if isValidId(userId)
+        && isValidSubmission(incoming(), userId)
+        && isAdmin()
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().fullName == existing().fullName
+        && incoming().className == existing().className
+        && incoming().note == existing().note
+        && incoming().oopNoTimer == existing().oopNoTimer
+        && incoming().answers == existing().answers
+        && incoming().autoSummary == existing().autoSummary
+        && incoming().submittedAt == existing().submittedAt
+        && ('gradedAt' in incoming())
+        && incoming().gradedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'rubricMarks', 'openPoints', 'finalRaw', 'finalGrade', 'finalLevel', 'teacherComment', 'gradedAt'
+        ]);
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+  }
+}
